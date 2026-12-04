@@ -1,6 +1,6 @@
 # HızlıOku — Türkçe RSVP + ORP Hızlı Okuma Uygulaması
 
-Shared Gemini teknik şartnamesi temel alınarak geliştirilen, **PDF, DOCX, EPUB, TXT ve MD** dosyalarını ekran üzerinde Türkçe dil kurallarına uygun şekilde hızla okumanızı sağlayan masaüstü-hazır web uygulaması.
+**PDF, DOCX, EPUB, TXT ve MD** dosyalarını ekran üzerinde Türkçe dil kurallarına uygun şekilde hızla okumanızı sağlayan masaüstü-hazır web uygulaması.
 
 ## Özellikler
 - **Çoklu Format Desteği**: `.pdf`, `.docx`, `.epub`, `.txt`, `.md` dosyalarını sürükle-bırak ile anında yükleyin.
