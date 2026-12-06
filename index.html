@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HızlıOku — Türkçe RSVP + ORP Hızlı Okuma Uygulaması</title>
+  <title>HızlıOku v2 — Türkçe &amp; İngilizce RSVP, Guided Pacer, PPTX &amp; AI OCR</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233b82f6'/%3E%3Cstop offset='1' stop-color='%236366f1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='41' text-anchor='middle' font-family='sans-serif' font-size='28' font-weight='800' fill='%23ffffff'%3Ev2%3C/text%3E%3C/svg%3E" />
 
   <!-- Curated High-Legibility & Speed Reading Web Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Lexend:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Merriweather:wght@400;700&family=Roboto+Mono:wght@400;500;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Lexend:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Merriweather:wght@400;700&family=Roboto+Mono:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
   <!-- OpenDyslexic Webfont -->
@@ -22,7 +23,7 @@
 
   <!-- PDF.js v3 UMD (compatible with both http:// and file://) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
-  <!-- JSZip for robust DOCX & EPUB archive extraction (fallback built into zip-reader.js) -->
+  <!-- JSZip for robust DOCX, EPUB & PPTX archive extraction (fallback built into zip-reader.js) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
 </head>
 <body>
@@ -31,289 +32,565 @@
     <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true">
       <div class="drop-card">
         <div class="drop-icon">📄</div>
-        <h2>Dosyayı Buraya Bırakın</h2>
-        <p>PDF, DOCX, EPUB, TXT veya MD dosyanız Türkçe karakter ve satır birleştirme motoruyla anında hazırlanacaktır.</p>
+        <h2 id="dropTitle">Dosyayı veya Görseli Buraya Bırakın</h2>
+        <p id="dropDesc">PDF, DOCX, EPUB, PPTX, TXT, MD belgeleri veya PNG/JPG/WEBP görselleri (AI OCR Ajanı) anında hazırlanır.</p>
       </div>
     </div>
 
-    <!-- Top Navigation Bar -->
+    <!-- Hybrid Concept 1 Clean Single-Row Topbar -->
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand">
-          <span class="brand-badge">ORP</span>
+          <span class="brand-badge">v2</span>
           <div class="brand-text">
             <h1>HızlıOku</h1>
-            <span class="brand-sub">Türkçe RSVP Okuyucu</span>
           </div>
         </div>
 
-        <label class="btn btn-primary file-btn" for="fileInput" title="PDF, DOCX, EPUB, TXT, MD dosyası aç">
-          <span>📂 Dosya Yükle</span>
-          <input id="fileInput" type="file" accept=".pdf,.docx,.epub,.txt,.md,.markdown" hidden />
-        </label>
-
-        <button id="btnPasteModal" class="btn btn-ghost" type="button" title="Metin yapıştır">
-          📋 Metin Yapıştır
-        </button>
-
-        <button id="btnLibrary" class="btn btn-ghost" type="button" title="Yüklü dosyalar ve kaldığım yerler">
-          📚 Kütüphane <span id="libraryCount" class="pill-count">0</span>
+        <button id="btnActiveDocBadge" class="doc-pill" type="button" title="Aktif belge / slayt konumunu aç">
+          <span id="topDocName" class="doc-pill-name">Örnek Metin</span>
+          <span id="topDocFormatBadge" class="format-badge">Demo</span>
         </button>
       </div>
 
+      <div class="topbar-center">
+        <!-- Language Toggle: TR / EN / Auto -->
+        <div class="seg-group" id="langToggleGroup" role="group" aria-label="Okuma Dili">
+          <button class="seg-btn" data-lang="tr" type="button" title="Türkçe okuma kuralları (tr-TR)">TR</button>
+          <button class="seg-btn" data-lang="en" type="button" title="English reading rules (en-US)">EN</button>
+          <button class="seg-btn active" data-lang="auto" type="button" title="Belge dilini otomatik algıla">Auto</button>
+        </div>
+
+        <!-- Reading Mode Segmented Pill -->
+        <div class="seg-group" id="modeToggleGroup" role="group" aria-label="Okuma Modu">
+          <button class="seg-btn active" data-mode="rsvp" type="button" title="Parafoveal önizlemeli tek odak ORP">Parafoveal RSVP</button>
+          <button class="seg-btn" data-mode="chunk" type="button" title="2-3 kelimelik anlam öbekleri">Chunking 2-3</button>
+          <button class="seg-btn" data-mode="guided" type="button" title="Paragraf üzerinde akıcı rehber imleç">Guided Pacer</button>
+        </div>
+      </div>
+
       <div class="topbar-right">
-        <button id="btnToggleLocation" class="btn btn-ghost active" type="button" title="Dosyada nerede olduğumu göster/gizle">
-          📍 Konum & Metin
+        <label class="btn btn-primary file-btn" for="fileInput" title="PDF, DOCX, EPUB, PPTX, TXT, MD veya Görsel yükle">
+          <span>📂 <span data-i18n="uploadBtn">Dosya Yükle</span></span>
+          <input id="fileInput" type="file" accept=".pdf,.docx,.epub,.pptx,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp" hidden />
+        </label>
+
+        <button id="btnPasteModal" class="btn btn-ghost" type="button" title="Metin yapıştır">
+          📋 <span class="hide-sm" data-i18n="pasteBtn">Yapıştır</span>
         </button>
-        <button id="btnToggleStudio" class="btn btn-ghost active" type="button" title="Yazı tipi ve renk ayarları">
-          🎨 Yazı & Renk
-        </button>
+
         <button id="btnFocusMode" class="btn btn-ghost" type="button" title="Odak Modu (F)">
-          ⛶ Odak
-        </button>
-        <button id="btnShortcuts" class="btn btn-icon" type="button" title="Klavye Kısayolları (?)">
-          ⌨
+          ⛶ <span class="hide-sm" data-i18n="focusBtn">Odak (F)</span>
         </button>
       </div>
     </header>
 
-    <!-- Main Workspace -->
-    <main class="workspace">
-      <!-- Left / Center: RSVP Reading Stage + Controls -->
-      <section class="reader-column">
-        <!-- Document Status Strip -->
-        <div class="doc-status-bar">
-          <div class="doc-meta">
-            <span id="docTitle" class="doc-title">Örnek Metin: Türkçe Hızlı Okuma Bilimi</span>
-            <span id="docChapter" class="doc-chapter">Bölüm 1</span>
-          </div>
-          <div class="doc-stats">
-            <span id="statPosition" class="stat-chip" title="Geçerli kelime / Toplam kelime">0 / 0</span>
-            <span id="statPercent" class="stat-chip">%0.0</span>
-            <span id="statEta" class="stat-chip" title="Mevcut hızda kalan okuma süresi">⏱ 00:00</span>
-          </div>
-        </div>
+    <!-- Main Hybrid Shell: 62px Left Icon Rail + Stage + Collapsible Smart Right Drawer -->
+    <div class="app-body">
+      <!-- Concept 2: 62px Left Vertical Icon Rail -->
+      <nav class="icon-rail" aria-label="Yan Menü">
+        <button class="rail-btn active" data-rail="read" type="button" title="Okuma Sahnesine Odaklan (çekmeceyi kapat)">
+          <span class="rail-icon">📖</span>
+          <span class="rail-label" data-i18n="railRead">Oku</span>
+        </button>
 
-        <!-- RSVP + ORP Canvas Stage -->
-        <div id="rsvpStage" class="rsvp-stage" tabindex="0" aria-label="RSVP Okuma Alanı">
-          <div class="stage-top-badges">
-            <span id="activeWpmBadge" class="stage-badge">350 K/dk</span>
-            <span id="warmupBadge" class="stage-badge badge-warmup hidden">Isınma Rampası</span>
-            <span id="focusExitHint" class="stage-badge hidden">Odak Modu — Çıkmak için F veya Esc</span>
-          </div>
+        <button class="rail-btn" data-rail="location" type="button" title="Konum, Metin, Bölümler ve Yer İmleri">
+          <span class="rail-icon">📍</span>
+          <span class="rail-label" data-i18n="railLocation">Konum</span>
+        </button>
 
-          <canvas id="orpCanvas" class="orp-canvas"></canvas>
+        <button class="rail-btn" data-rail="pptx" type="button" title="PPTX Slayt Gezgini ve Konuşmacı Notları">
+          <span class="rail-icon">📊</span>
+          <span class="rail-label" data-i18n="railPptx">Slaytlar</span>
+          <span id="railPptxBadge" class="rail-dot hidden"></span>
+        </button>
 
-          <div id="stageEmptyHint" class="stage-empty-hint hidden">
-            Başlamak için <strong>Space</strong> tuşuna basın veya dosya sürükleyip bırakın
-          </div>
-        </div>
+        <button class="rail-btn" data-rail="ocr" type="button" title="AI OCR Görsel-Metin Ajanı (Ctrl+V ile görsel yapıştır)">
+          <span class="rail-icon">🤖</span>
+          <span class="rail-label" data-i18n="railOcr">AI OCR</span>
+        </button>
 
-        <!-- Interactive Location Scrubber -->
-        <div class="scrubber-panel">
-          <div class="scrubber-labels">
-            <span id="scrubberSentence">Cümle 1 / 1</span>
-            <span id="scrubberPreview" class="scrubber-preview">Konum çubuğunu sürükleyerek dosya içinde gezinin</span>
-          </div>
-          <div class="scrubber-track-wrap">
-            <input
-              id="progressScrubber"
-              class="progress-scrubber"
-              type="range"
-              min="0"
-              max="0"
-              value="0"
-              step="1"
-              aria-label="Dosya içindeki konum"
-            />
-            <div id="bookmarkMarkers" class="bookmark-markers" aria-hidden="true"></div>
-          </div>
-        </div>
+        <button class="rail-btn" data-rail="library" type="button" title="Kayıtlı Kitaplık ve Kaldığım Yerler">
+          <span class="rail-icon">📚</span>
+          <span class="rail-label" data-i18n="railLibrary">Kitaplık</span>
+          <span id="libraryCount" class="rail-count">0</span>
+        </button>
 
-        <!-- Playback & WPM Speed Controls -->
-        <div class="controls-card">
-          <div class="transport-row">
-            <button id="btnPrevSentence" class="btn btn-secondary" type="button" title="Önceki Cümle (Sol Ok)">
-              ⏮ Önceki Cümle
-            </button>
-            <button id="btnPlayPause" class="btn btn-play" type="button" title="Başlat / Duraklat (Space)">
-              ▶ Başlat
-            </button>
-            <button id="btnNextSentence" class="btn btn-secondary" type="button" title="Sonraki Cümle (Sağ Ok)">
-              Sonraki Cümle ⏭
-            </button>
-            <button id="btnBookmark" class="btn btn-ghost" type="button" title="Buraya Yer İmi Ekle (B)">
-              🔖 Yer İmi
-            </button>
+        <button class="rail-btn" data-rail="settings" type="button" title="Geçişler, Yazı Tipi ve Renk Stüdyosu">
+          <span class="rail-icon">🎨</span>
+          <span class="rail-label" data-i18n="railSettings">Stüdyo</span>
+        </button>
+
+        <button id="btnShortcuts" class="rail-btn rail-bottom" type="button" title="Klavye Kısayolları (?)">
+          <span class="rail-icon">⌨</span>
+          <span class="rail-label">?</span>
+        </button>
+      </nav>
+
+      <!-- Main Workspace -->
+      <main class="workspace">
+        <!-- Center: Reading Stage + Scrubber + Transport/Speed Controls -->
+        <section class="reader-column">
+          <!-- Document Status & Active Language Rule Strip -->
+          <div class="doc-status-bar">
+            <div class="doc-meta">
+              <div class="doc-title-row">
+                <span id="docTitle" class="doc-title">Örnek Metin: Türkçe Hızlı Okuma Bilimi</span>
+                <span id="langRuleBadge" class="lang-rule-badge" title="Aktif dil okuma motoru kuralları">
+                  TR · Ek-duyarlı + Heceleme
+                </span>
+                <button id="btnLoadSampleEn" class="btn-link hidden" type="button" title="Load built-in English sample article">
+                  Load EN Sample
+                </button>
+              </div>
+              <span id="docChapter" class="doc-chapter">Bölüm 1</span>
+            </div>
+            <div class="doc-stats">
+              <span id="statPosition" class="stat-chip" title="Geçerli kelime / Toplam kelime">0 / 0</span>
+              <span id="statPercent" class="stat-chip">%0.0</span>
+              <span id="statEta" class="stat-chip" title="Mevcut hızda kalan okuma süresi">⏱ 00:00</span>
+            </div>
           </div>
 
-          <div class="speed-row">
-            <div class="speed-header">
-              <label for="wpmSlider" class="speed-label">
-                Okuma Hızı: <strong id="wpmValue">350</strong> <span class="unit">kelime/dk (WPM)</span>
-              </label>
-              <div class="speed-presets">
-                <button class="chip-btn" data-wpm="250" type="button">250</button>
-                <button class="chip-btn active" data-wpm="350" type="button">350</button>
-                <button class="chip-btn" data-wpm="500" type="button">500</button>
-                <button class="chip-btn" data-wpm="650" type="button">650</button>
-                <button class="chip-btn" data-wpm="800" type="button">800</button>
+          <!-- Unified Reading Stage (Canvas RSVP/Chunk + Guided Pacer + Recall Card) -->
+          <div id="rsvpStage" class="rsvp-stage" tabindex="0" aria-label="Okuma Sahnesi">
+            <div class="stage-top-badges">
+              <div class="stage-badges-left">
+                <span id="activeWpmBadge" class="stage-badge">350 K/dk</span>
+                <span id="activeModeBadge" class="stage-badge stage-badge-accent">Parafoveal · Soft Crossfade</span>
+                <span id="warmupBadge" class="stage-badge badge-warmup hidden">Isınma Rampası</span>
+              </div>
+              <div class="stage-badges-right">
+                <span id="calmPlaybackBadge" class="stage-badge hidden">Sakin Oynatma</span>
+                <span id="focusExitHint" class="stage-badge hidden">Odak Modu — Çıkmak için F veya Esc</span>
               </div>
             </div>
 
-            <div class="speed-slider-wrap">
-              <button id="btnWpmDown" class="btn btn-icon-sm" type="button" title="-25 WPM (Aşağı Ok)">−25</button>
+            <!-- Canvas Stage for Parafoveal RSVP & Chunking 2-3 -->
+            <canvas id="orpCanvas" class="orp-canvas"></canvas>
+
+            <!-- Guided Pacer Stage (Centered paragraph + smooth animated word/chunk highlight + optional BeeLine gradient) -->
+            <div id="guidedStage" class="guided-stage hidden" aria-live="off">
+              <div id="guidedParagraphContainer" class="guided-paragraph-box"></div>
+            </div>
+
+            <!-- Post-Section / Post-Doc Recall Card Overlay -->
+            <div id="recallCard" class="recall-card hidden" role="dialog" aria-label="Anlama ve Hatırlama Kartı">
+              <div class="recall-card-header">
+                <div>
+                  <span class="recall-eyebrow" id="recallEyebrow">BÖLÜM / BELGE SONU · HATIRLAMA KARTI</span>
+                  <h3 id="recallTitle">Okuduğunu Anlama &amp; Anahtar Kavramlar</h3>
+                </div>
+                <button id="btnCloseRecall" class="btn-icon-sm" type="button" title="Kapat">✕</button>
+              </div>
+              <div id="recallBody" class="recall-card-body"></div>
+              <div class="recall-card-footer">
+                <button id="btnRecallRestart" class="btn btn-secondary" type="button">↺ Baştan Oku</button>
+                <button id="btnRecallAiEnhance" class="btn btn-ghost hidden" type="button">✨ AI ile 3 Madde + Soru Üret</button>
+                <button id="btnRecallContinue" class="btn btn-primary" type="button">Tamam / Devam Et</button>
+              </div>
+            </div>
+
+            <div id="stageEmptyHint" class="stage-empty-hint hidden">
+              Başlamak için <strong>Space</strong> tuşuna basın veya dosya / görsel sürükleyip bırakın
+            </div>
+          </div>
+
+          <!-- Interactive Location Scrubber -->
+          <div class="scrubber-panel">
+            <div class="scrubber-labels">
+              <span id="scrubberSentence">Cümle 1 / 1</span>
+              <span id="scrubberPreview" class="scrubber-preview">Konum çubuğunu sürükleyerek dosya içinde gezinin</span>
+            </div>
+            <div class="scrubber-track-wrap">
               <input
-                id="wpmSlider"
+                id="progressScrubber"
+                class="progress-scrubber"
                 type="range"
-                min="100"
-                max="1200"
-                step="10"
-                value="350"
-                aria-label="Okuma hızı (WPM)"
+                min="0"
+                max="0"
+                value="0"
+                step="1"
+                aria-label="Dosya içindeki konum"
               />
-              <button id="btnWpmUp" class="btn btn-icon-sm" type="button" title="+25 WPM (Yukarı Ok)">+25</button>
+              <div id="bookmarkMarkers" class="bookmark-markers" aria-hidden="true"></div>
             </div>
           </div>
 
-          <div class="engine-options-row">
-            <label class="toggle-pill" title="Noktalama, kelime uzunluğu ve sayılara göre otomatik bekleme süresi">
-              <input id="chkDynamicTiming" type="checkbox" checked />
-              <span>Akıllı Duraklama (Noktalama & Uzunluk)</span>
-            </label>
-            <label class="toggle-pill" title="Başlatırken ilk 10 kelimede %50'den %100 hıza yumuşak geçiş">
-              <input id="chkWarmup" type="checkbox" checked />
-              <span>Isınma Rampası (10 Kelime)</span>
-            </label>
-            <label class="toggle-pill" title="13 harften uzun Türkçe kelimeleri hece sınırından böl">
-              <input id="chkSyllableSplit" type="checkbox" checked />
-              <span>Uzun Kelime Heceleme</span>
-            </label>
-          </div>
-        </div>
-      </section>
-
-      <!-- Middle / Right Panel: Where I Am in the Document (Location Tracker) -->
-      <aside id="locationPanel" class="side-panel location-panel">
-        <div class="panel-header">
-          <h2>📍 Dosyadaki Konumum</h2>
-          <div class="panel-tabs">
-            <button class="tab-btn active" data-loc-tab="context" type="button">Metin</button>
-            <button class="tab-btn" data-loc-tab="toc" type="button">Bölümler</button>
-            <button class="tab-btn" data-loc-tab="bookmarks" type="button">Yer İmleri</button>
-          </div>
-        </div>
-
-        <!-- Tab 1: Live Document Context -->
-        <div id="locTabContext" class="tab-body active">
-          <div class="context-toolbar">
-            <label class="mini-check">
-              <input id="chkAutoFollow" type="checkbox" checked />
-              <span>Okurken otomatik takip et</span>
-            </label>
-            <span class="hint-text">Atlamak için kelimeye tıklayın</span>
-          </div>
-          <div id="contextReader" class="context-reader" aria-live="off"></div>
-        </div>
-
-        <!-- Tab 2: Table of Contents / Chapters -->
-        <div id="locTabToc" class="tab-body">
-          <div id="tocList" class="list-container"></div>
-        </div>
-
-        <!-- Tab 3: Bookmarks -->
-        <div id="locTabBookmarks" class="tab-body">
-          <div id="bookmarkList" class="list-container"></div>
-        </div>
-      </aside>
-
-      <!-- Far Right Panel: Font & Color Studio -->
-      <aside id="studioPanel" class="side-panel studio-panel">
-        <div class="panel-header">
-          <h2>🎨 Yazı Tipi & Renk</h2>
-          <button id="btnResetAppearance" class="btn-link" type="button">Varsayılana Dön</button>
-        </div>
-
-        <div class="studio-scroll">
-          <!-- Font Selection -->
-          <div class="studio-section">
-            <label class="section-title" for="fontSelect">Hızlı Okuma Yazı Tipi</label>
-            <p class="section-desc">Türkçe harfleri (ş, ğ, ı, İ, ö, ü, ç) net ayıran, göz sıçramasını azaltan fontlar:</p>
-
-            <div id="fontCardList" class="font-card-list" role="radiogroup" aria-label="Yazı tipi seçimi">
-              <!-- Populated by JS -->
+          <!-- Playback & WPM Speed Controls (Preserves all v1 speed controls) -->
+          <div class="controls-card">
+            <div class="transport-row">
+              <button id="btnPrevSentence" class="btn btn-secondary" type="button" title="Önceki Cümle (Sol Ok)">
+                ⏮ <span data-i18n="prevSentence">Önceki Cümle</span>
+              </button>
+              <button id="btnPlayPause" class="btn btn-play" type="button" title="Başlat / Duraklat (Space)">
+                ▶ Başlat
+              </button>
+              <button id="btnNextSentence" class="btn btn-secondary" type="button" title="Sonraki Cümle (Sağ Ok)">
+                <span data-i18n="nextSentence">Sonraki Cümle</span> ⏭
+              </button>
+              <button id="btnBookmark" class="btn btn-ghost" type="button" title="Buraya Yer İmi Ekle (B)">
+                🔖 <span data-i18n="bookmarkBtn">Yer İmi</span>
+              </button>
+              <button id="btnShowRecall" class="btn btn-ghost" type="button" title="Anlama ve Hatırlama Kartını Aç">
+                🧠 <span data-i18n="recallBtn">Özet</span>
+              </button>
             </div>
 
-            <div class="range-control">
-              <div class="range-label-row">
-                <label for="fontSizeSlider">Yazı Boyutu</label>
-                <strong id="fontSizeValue">56 px</strong>
+            <div class="speed-row">
+              <div class="speed-header">
+                <label for="wpmSlider" class="speed-label">
+                  <span data-i18n="speedLabel">Okuma Hızı:</span> <strong id="wpmValue">350</strong> <span class="unit" id="wpmUnit">kelime/dk (WPM)</span>
+                </label>
+                <div class="speed-presets">
+                  <button class="chip-btn" data-wpm="250" type="button">250</button>
+                  <button class="chip-btn active" data-wpm="350" type="button">350</button>
+                  <button class="chip-btn" data-wpm="500" type="button">500</button>
+                  <button class="chip-btn" data-wpm="650" type="button">650</button>
+                  <button class="chip-btn" data-wpm="800" type="button">800</button>
+                </div>
               </div>
-              <input id="fontSizeSlider" type="range" min="28" max="96" step="2" value="56" />
+
+              <div class="speed-slider-wrap">
+                <button id="btnWpmDown" class="btn btn-icon-sm" type="button" title="-25 WPM (Aşağı Ok)">−25</button>
+                <input
+                  id="wpmSlider"
+                  type="range"
+                  min="100"
+                  max="1200"
+                  step="10"
+                  value="350"
+                  aria-label="Okuma hızı (WPM)"
+                />
+                <button id="btnWpmUp" class="btn btn-icon-sm" type="button" title="+25 WPM (Yukarı Ok)">+25</button>
+              </div>
             </div>
 
-            <label class="mini-check">
-              <input id="chkShowGuides" type="checkbox" checked />
-              <span>ORP dikey odak kılavuz çizgilerini göster</span>
-            </label>
+            <div class="engine-options-row">
+              <label class="toggle-pill" title="Noktalama, kelime uzunluğu ve sayılara göre normalize edilmiş bekleme süresi">
+                <input id="chkDynamicTiming" type="checkbox" checked />
+                <span data-i18n="optDynamic">Akıllı Duraklama</span>
+              </label>
+              <label class="toggle-pill" title="Başlatırken ilk 10 kelimede %50'den %100 hıza yumuşak geçiş">
+                <input id="chkWarmup" type="checkbox" checked />
+                <span data-i18n="optWarmup">Isınma Rampası</span>
+              </label>
+              <label class="toggle-pill" id="lblSyllableSplit" title="13 harften uzun Türkçe kelimeleri hece sınırından böl (İngilizce modunda kapalı)">
+                <input id="chkSyllableSplit" type="checkbox" checked />
+                <span data-i18n="optSyllable">Uzun Kelime Heceleme</span>
+              </label>
+              <label class="toggle-pill" title="Oynatma sırasında yan panel ve önizlemedeki kelime başı DOM hareketini sustur">
+                <input id="chkCalmPlayback" type="checkbox" checked />
+                <span data-i18n="optCalm">Sakin Oynatma</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Collapsible Smart Right Drawer (Concept 1 + Concept 2 Hybrid) -->
+        <aside id="smartDrawer" class="smart-drawer hidden" aria-label="Akıllı Yan Çekmece">
+          <div class="drawer-header">
+            <div class="drawer-title-wrap">
+              <span id="drawerIcon" class="drawer-icon">📍</span>
+              <h2 id="drawerTitle">Konum &amp; Metin</h2>
+            </div>
+            <div class="drawer-header-actions">
+              <button id="btnCloseDrawer" class="btn-icon-sm" type="button" title="Çekmeceyi Kapat">✕</button>
+            </div>
           </div>
 
-          <hr class="divider" />
+          <!-- Quick Tab Strip inside Drawer -->
+          <div class="drawer-tab-strip" role="tablist">
+            <button class="dstrip-btn active" data-drawer-tab="location" type="button">📍 Konum</button>
+            <button class="dstrip-btn" data-drawer-tab="pptx" type="button">📊 PPTX</button>
+            <button class="dstrip-btn" data-drawer-tab="ocr" type="button">🤖 AI OCR</button>
+            <button class="dstrip-btn" data-drawer-tab="library" type="button">📚 Kitaplık</button>
+            <button class="dstrip-btn" data-drawer-tab="settings" type="button">🎨 Stüdyo</button>
+          </div>
 
-          <!-- Theme Presets -->
-          <div class="studio-section">
-            <span class="section-title">Hazır Okuma Temaları</span>
-            <div id="themePresetGrid" class="theme-preset-grid">
-              <!-- Populated by JS -->
+          <!-- Drawer Panel 1: Konum & Metin -->
+          <div id="drawerPanelLocation" class="drawer-panel active">
+            <div class="sub-tabs">
+              <button class="tab-btn active" data-loc-tab="context" type="button">Metin</button>
+              <button class="tab-btn" data-loc-tab="toc" type="button">Bölümler</button>
+              <button class="tab-btn" data-loc-tab="bookmarks" type="button">Yer İmleri</button>
+            </div>
+
+            <div id="locTabContext" class="tab-body active">
+              <div class="context-toolbar">
+                <label class="mini-check">
+                  <input id="chkAutoFollow" type="checkbox" checked />
+                  <span>Okurken takip et</span>
+                </label>
+                <span class="hint-text">Atlamak için tıkla</span>
+              </div>
+              <div id="contextReader" class="context-reader" aria-live="off"></div>
+            </div>
+
+            <div id="locTabToc" class="tab-body">
+              <div id="tocList" class="list-container"></div>
+            </div>
+
+            <div id="locTabBookmarks" class="tab-body">
+              <div id="bookmarkList" class="list-container"></div>
             </div>
           </div>
 
-          <hr class="divider" />
-
-          <!-- Custom Background & Text Colors -->
-          <div class="studio-section">
-            <span class="section-title">Özel Arka Plan ve Yazı Renkleri</span>
-
-            <div class="color-picker-row">
-              <div class="color-info">
-                <label for="colorStageBg">Yazı Arka Planı</label>
-                <span id="hexStageBg" class="hex-code">#0B0F17</span>
+          <!-- Drawer Panel 2: PPTX Slaytlar -->
+          <div id="drawerPanelPptx" class="drawer-panel">
+            <div class="drawer-scroll">
+              <div class="drawer-card">
+                <div class="drawer-card-head">
+                  <strong>📊 PPTX Sunum Gezgini</strong>
+                  <span id="pptxCountBadge" class="pill-count">0</span>
+                </div>
+                <label class="mini-check" style="margin-top:4px;">
+                  <input id="chkIncludePptxNotes" type="checkbox" checked />
+                  <span>Konuşmacı notlarını dahil et</span>
+                </label>
+                <p class="section-desc" style="margin-top:6px;">
+                  .pptx sunumu yüklendiğinde slaytlar gerçek sunum sırasına göre burada listelenir.
+                </p>
               </div>
-              <input id="colorStageBg" type="color" value="#0b0f17" />
-            </div>
 
-            <div class="color-picker-row">
-              <div class="color-info">
-                <label for="colorStageText">Yazı Rengi</label>
-                <span id="hexStageText" class="hex-code">#E2E8F0</span>
+              <div id="pptxSlideList" class="list-container" style="padding:0;"></div>
+
+              <div id="pptxImagesSection" class="drawer-card hidden">
+                <div class="drawer-card-head">
+                  <strong>🖼 Slayt Görselleri (OCR için)</strong>
+                </div>
+                <div id="pptxMediaList" class="media-thumb-grid"></div>
               </div>
-              <input id="colorStageText" type="color" value="#e2e8f0" />
             </div>
-
-            <div class="color-picker-row">
-              <div class="color-info">
-                <label for="colorOrpAccent">ORP Odak Harfi Rengi</label>
-                <span id="hexOrpAccent" class="hex-code">#EF4444</span>
-              </div>
-              <input id="colorOrpAccent" type="color" value="#ef4444" />
-            </div>
-
-            <div class="color-picker-row">
-              <div class="color-info">
-                <label for="colorGuide">Kılavuz Çizgisi Rengi</label>
-                <span id="hexGuide" class="hex-code">#334155</span>
-              </div>
-              <input id="colorGuide" type="color" value="#334155" />
-            </div>
-
-            <label class="mini-check" style="margin-top: 8px;">
-              <input id="chkSyncContextTheme" type="checkbox" checked />
-              <span>Metin konum paneline de aynı renkleri uygula</span>
-            </label>
           </div>
-        </div>
-      </aside>
-    </main>
+
+          <!-- Drawer Panel 3: AI OCR Görsel Ajanı -->
+          <div id="drawerPanelOcr" class="drawer-panel">
+            <div class="drawer-scroll">
+              <div id="ocrDropZone" class="ocr-drop-zone" tabindex="0">
+                <input id="ocrImageInput" type="file" accept=".png,.jpg,.jpeg,.webp,image/*" hidden />
+                <div id="ocrEmptyPrompt" class="ocr-empty-prompt">
+                  <div class="ocr-drop-icon">📸</div>
+                  <strong>Görsel Sürükle, Seç veya Yapıştır (Ctrl+V)</strong>
+                  <p>Kitap sayfası, ekran görüntüsü veya sunum slaytı (PNG/JPG/WEBP)</p>
+                  <button id="btnSelectOcrImage" class="btn btn-secondary" type="button">Görsel Dosyası Seç</button>
+                </div>
+                <div id="ocrImagePreviewWrap" class="ocr-preview-wrap hidden">
+                  <img id="ocrPreviewImg" class="ocr-preview-img" alt="OCR Önizleme" />
+                  <div class="ocr-preview-meta">
+                    <span id="ocrImageName" class="ocr-image-name">pasted-image.png</span>
+                    <button id="btnClearOcrImage" class="btn-link" type="button">Değiştir</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Engine Selector -->
+              <div class="drawer-card">
+                <span class="section-title">OCR &amp; Analiz Motoru</span>
+                <div class="ocr-engine-grid">
+                  <button class="ocr-engine-btn active" data-ocr-engine="tesseract" type="button">
+                    <strong>⚡ Çevrimdışı OCR</strong>
+                    <span>Tesseract.js (tur+eng)</span>
+                  </button>
+                  <button class="ocr-engine-btn" data-ocr-engine="ai" type="button">
+                    <strong>✨ AI Vision Modu</strong>
+                    <span>Gemini / OpenAI / Ollama</span>
+                  </button>
+                </div>
+
+                <!-- AI Vision BYOK Settings -->
+                <form id="aiVisionConfigBox" class="ai-config-box hidden" onsubmit="return false;" autocomplete="off">
+                  <div class="form-row">
+                    <label for="aiProviderSelect">Sağlayıcı</label>
+                    <select id="aiProviderSelect" class="select-input">
+                      <option value="gemini">Google Gemini Vision</option>
+                      <option value="openai">OpenAI Vision</option>
+                      <option value="openrouter">OpenRouter Vision</option>
+                      <option value="groq">Groq Vision</option>
+                      <option value="ollama">Yerel Ollama (localhost:11434)</option>
+                      <option value="custom">Özel OpenAI-Uyumlu Endpoint</option>
+                    </select>
+                  </div>
+                  <div class="form-row" id="aiBaseUrlRow">
+                    <label for="aiBaseUrlInput">Base URL</label>
+                    <input id="aiBaseUrlInput" class="text-input" type="text" placeholder="https://api.openai.com/v1" />
+                  </div>
+                  <div class="form-row">
+                    <label for="aiModelInput">Model</label>
+                    <input id="aiModelInput" class="text-input" type="text" placeholder="gemini-2.0-flash" />
+                  </div>
+                  <div class="form-row" id="aiApiKeyRow">
+                    <label for="aiApiKeyInput">API Anahtarı (yalnızca tarayıcıda saklanır)</label>
+                    <input id="aiApiKeyInput" class="text-input" type="password" autocomplete="off" placeholder="AIza... veya sk-..." />
+                  </div>
+                </form>
+
+                <button id="btnRunOcr" class="btn btn-primary" type="button" style="width:100%; margin-top:8px;">
+                  🔍 Görseli Metne Dönüştür
+                </button>
+
+                <div id="ocrProgressWrap" class="ocr-progress-wrap hidden">
+                  <div class="ocr-progress-bar">
+                    <div id="ocrProgressFill" class="ocr-progress-fill" style="width:0%"></div>
+                  </div>
+                  <span id="ocrProgressLabel" class="section-desc">Hazırlanıyor...</span>
+                </div>
+              </div>
+
+              <!-- OCR Clean Text & 3 Summary Bullets -->
+              <div id="ocrOutputCard" class="drawer-card hidden">
+                <div class="drawer-card-head">
+                  <strong>✓ Çıkarılan Temiz Metin</strong>
+                  <span id="ocrDetectedLangBadge" class="format-badge">TR/EN</span>
+                </div>
+                <textarea id="ocrTextOutput" class="textarea-input" rows="6" placeholder="Çıkarılan metin burada görünür..."></textarea>
+
+                <div class="ocr-summary-box">
+                  <div class="ocr-summary-title">📝 3 Maddelik Hızlı Özet</div>
+                  <ul id="ocrSummaryBullets" class="ocr-bullets"></ul>
+                </div>
+
+                <button id="btnLoadOcrToReader" class="btn btn-primary" type="button" style="width:100%;">
+                  ▶ Okuyucuya Yükle
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Drawer Panel 4: Kitaplık -->
+          <div id="drawerPanelLibrary" class="drawer-panel">
+            <div class="drawer-scroll">
+              <div class="drawer-card">
+                <div class="drawer-card-head">
+                  <strong>📚 Kayıtlı Belgeler</strong>
+                  <button id="btnDrawerPaste" class="btn btn-secondary" type="button" style="padding:5px 10px; font-size:12px;">
+                    📋 Metin Yapıştır
+                  </button>
+                </div>
+                <p class="section-desc">Yüklediğiniz belgeler ve kaldığınız kelimeler yerel IndexedDB'de saklanır.</p>
+              </div>
+              <div id="libraryList" class="library-list"></div>
+            </div>
+          </div>
+
+          <!-- Drawer Panel 5: Ayarlar & Görünüm (Transitions + Font & Color Studio) -->
+          <div id="drawerPanelSettings" class="drawer-panel">
+            <div class="drawer-scroll">
+              <!-- Transition & Comprehension Settings -->
+              <div class="studio-section">
+                <div class="drawer-card-head">
+                  <span class="section-title">🎞 Geçiş &amp; Anlama Ayarları</span>
+                  <button id="btnResetAppearance" class="btn-link" type="button">Varsayılana Dön</button>
+                </div>
+
+                <div class="form-row">
+                  <label>Kelime Geçiş Eğrisi</label>
+                  <div class="seg-group seg-group-full" id="transitionToggleGroup">
+                    <button class="seg-btn active" data-transition="soft" type="button">Soft Crossfade (12ms)</button>
+                    <button class="seg-btn" data-transition="hard" type="button">Hard Cut (0ms)</button>
+                  </div>
+                </div>
+
+                <label class="mini-check">
+                  <input id="chkMicroIsi" type="checkbox" checked />
+                  <span>Micro-Breath ISI (10ms kelime sınırı boşluğu)</span>
+                </label>
+
+                <label class="mini-check">
+                  <input id="chkParafoveal" type="checkbox" checked />
+                  <span>Parafoveal Önizleme (önceki/sonraki silik kelime)</span>
+                </label>
+
+                <label class="mini-check">
+                  <input id="chkBeeline" type="checkbox" checked />
+                  <span>Guided Pacer: BeeLine satır renk geçişi</span>
+                </label>
+
+                <label class="mini-check">
+                  <input id="chkCalmPlaybackDrawer" type="checkbox" checked />
+                  <span>Sakin Oynatma (oynarken yan panel DOM sarsıntısı yok)</span>
+                </label>
+              </div>
+
+              <hr class="divider" />
+
+              <!-- Font Selection (Preserved all 8 v1 fonts + size) -->
+              <div class="studio-section">
+                <span class="section-title">🔤 Hızlı Okuma Yazı Tipi</span>
+                <p class="section-desc">Türkçe ve İngilizce harfleri net ayıran, göz sıçramasını azaltan fontlar:</p>
+
+                <div id="fontCardList" class="font-card-list" role="radiogroup" aria-label="Yazı tipi seçimi"></div>
+
+                <div class="range-control">
+                  <div class="range-label-row">
+                    <label for="fontSizeSlider">Yazı Boyutu</label>
+                    <strong id="fontSizeValue">56 px</strong>
+                  </div>
+                  <input id="fontSizeSlider" type="range" min="28" max="96" step="2" value="56" />
+                </div>
+
+                <label class="mini-check">
+                  <input id="chkShowGuides" type="checkbox" checked />
+                  <span>ORP dikey odak kılavuz çizgilerini göster</span>
+                </label>
+              </div>
+
+              <hr class="divider" />
+
+              <!-- Theme Presets -->
+              <div class="studio-section">
+                <span class="section-title">🎨 Hazır Okuma Temaları</span>
+                <div id="themePresetGrid" class="theme-preset-grid"></div>
+              </div>
+
+              <hr class="divider" />
+
+              <!-- Custom Background & Text Colors -->
+              <div class="studio-section">
+                <span class="section-title">🖌 Özel Arka Plan ve Yazı Renkleri</span>
+
+                <div class="color-picker-row">
+                  <div class="color-info">
+                    <label for="colorStageBg">Yazı Arka Planı</label>
+                    <span id="hexStageBg" class="hex-code">#0B0F17</span>
+                  </div>
+                  <input id="colorStageBg" type="color" value="#0b0f17" />
+                </div>
+
+                <div class="color-picker-row">
+                  <div class="color-info">
+                    <label for="colorStageText">Yazı Rengi</label>
+                    <span id="hexStageText" class="hex-code">#E2E8F0</span>
+                  </div>
+                  <input id="colorStageText" type="color" value="#e2e8f0" />
+                </div>
+
+                <div class="color-picker-row">
+                  <div class="color-info">
+                    <label for="colorOrpAccent">ORP Odak Harfi Rengi</label>
+                    <span id="hexOrpAccent" class="hex-code">#EF4444</span>
+                  </div>
+                  <input id="colorOrpAccent" type="color" value="#ef4444" />
+                </div>
+
+                <div class="color-picker-row">
+                  <div class="color-info">
+                    <label for="colorGuide">Kılavuz Çizgisi Rengi</label>
+                    <span id="hexGuide" class="hex-code">#334155</span>
+                  </div>
+                  <input id="colorGuide" type="color" value="#334155" />
+                </div>
+
+                <label class="mini-check" style="margin-top: 6px;">
+                  <input id="chkSyncContextTheme" type="checkbox" checked />
+                  <span>Metin konum paneline de aynı renkleri uygula</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
 
     <!-- Modals -->
     <!-- Paste Text Modal -->
@@ -329,26 +606,12 @@
             id="pasteTextarea"
             class="textarea-input"
             rows="10"
-            placeholder="Okumak istediğiniz Türkçe veya yabancı metni buraya yapıştırın..."
+            placeholder="Okumak istediğiniz Türkçe veya İngilizce metni buraya yapıştırın..."
           ></textarea>
         </div>
         <div class="modal-footer">
           <button class="btn btn-ghost" data-close-modal="pasteModal" type="button">İptal</button>
           <button id="btnConfirmPaste" class="btn btn-primary" type="button">Okumaya Başla</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Library Modal -->
-    <div id="libraryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="libraryModalTitle">
-      <div class="modal-card modal-wide">
-        <div class="modal-header">
-          <h3 id="libraryModalTitle">📚 Kütüphanem ve Kaldığım Yerler</h3>
-          <button class="modal-close" data-close-modal="libraryModal" type="button">✕</button>
-        </div>
-        <div class="modal-body">
-          <p class="section-desc">Yüklediğiniz dosyalar tarayıcınızda yerel olarak saklanır; kaldığınız kelimeden devam edebilirsiniz.</p>
-          <div id="libraryList" class="library-list"></div>
         </div>
       </div>
     </div>
@@ -362,12 +625,13 @@
         </div>
         <div class="modal-body">
           <div class="shortcut-grid">
-            <div class="shortcut-row"><kbd>Space</kbd><span>Başlat / Duraklat (durunca cümle başına sarar)</span></div>
+            <div class="shortcut-row"><kbd>Space</kbd><span>Başlat / Duraklat (akıllı −4 kelime geri sarma)</span></div>
             <div class="shortcut-row"><kbd>←</kbd> / <kbd>→</kbd><span>Önceki / Sonraki cümleye geç</span></div>
             <div class="shortcut-row"><kbd>↑</kbd> / <kbd>↓</kbd><span>Okuma hızını ±25 WPM değiştir</span></div>
             <div class="shortcut-row"><kbd>B</kbd><span>Geçerli konuma yer imi ekle</span></div>
             <div class="shortcut-row"><kbd>F</kbd><span>Tam ekran / Odak modunu aç veya kapat</span></div>
-            <div class="shortcut-row"><kbd>Esc</kbd><span>Odak modundan veya açık pencereden çık</span></div>
+            <div class="shortcut-row"><kbd>Ctrl</kbd> + <kbd>V</kbd><span>Pano görselini doğrudan AI OCR Ajanına yapıştır</span></div>
+            <div class="shortcut-row"><kbd>Esc</kbd><span>Odak modundan, hatırlama kartından veya pencereden çık</span></div>
           </div>
         </div>
       </div>
@@ -380,6 +644,7 @@
   <!-- Scripts (classic load order works on both http:// and file://) -->
   <script src="js/zip-reader.js"></script>
   <script src="js/parsers.js"></script>
+  <script src="js/ocr-agent.js"></script>
   <script src="js/rsvp-engine.js"></script>
   <script src="js/canvas-renderer.js"></script>
   <script src="js/storage.js"></script>

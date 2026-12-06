@@ -1,12 +1,82 @@
 /**
- * Multi-format Turkish Document Parser (PDF, DOCX, EPUB, TXT, MD)
- * Implements Turkish encoding detection, NFC normalization, de-hyphenation,
- * PDF multi-column sorting + header/footer filtering, DOCX & EPUB spine extraction.
+ * Multi-format Bilingual Document Parser (PDF, DOCX, EPUB, PPTX, TXT, MD)
+ * Implements Turkish/English language detection, encoding detection, NFC normalization,
+ * de-hyphenation, PDF multi-column sorting + header/footer filtering,
+ * DOCX/EPUB spine extraction, and PPTX presentation/notes/media extraction.
  */
 (function (global) {
   'use strict';
 
   const PDFJS_CDN_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
+
+  const TR_CHARS_RE = /[çğıöşüÇĞİÖŞÜ]/g;
+  const TR_STOPWORDS = new Set([
+    've', 'bir', 'bu', 'için', 'ile', 'olan', 'olarak', 'da', 'de', 'gibi',
+    'daha', 'çok', 'ama', 'ancak', 'veya', 'kadar', 'sonra', 'her', 'ne',
+    'var', 'yok', 'üzere', 'ise', 'ki', 'ben', 'sen', 'biz', 'siz', 'onlar',
+    'olan', 'olduğu', 'tarafından', 'arasında', 'üzerinde', 'böylece'
+  ]);
+  const EN_STOPWORDS = new Set([
+    'the', 'and', 'of', 'to', 'in', 'is', 'are', 'for', 'with', 'that',
+    'this', 'from', 'by', 'on', 'at', 'as', 'was', 'were', 'which', 'have',
+    'has', 'had', 'but', 'not', 'can', 'will', 'an', 'be', 'or', 'it', 'its',
+    'they', 'their', 'we', 'you', 'would', 'should', 'between', 'through'
+  ]);
+
+  /**
+   * Detects whether a text sample is primarily Turkish ('tr') or English ('en').
+   */
+  function detectTextLanguage(text) {
+    if (!text || typeof text !== 'string') return 'tr';
+    const sample = text.slice(0, 6000);
+    const trChars = (sample.match(TR_CHARS_RE) || []).length;
+
+    const words = sample
+      .toLocaleLowerCase('en-US')
+      .split(/[\s.,;:!?()[\]{}"'“”‘’«»—–\-\/]+/)
+      .filter(Boolean);
+
+    let trStops = 0;
+    let enStops = 0;
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (TR_STOPWORDS.has(w)) trStops++;
+      if (EN_STOPWORDS.has(w)) enStops++;
+    }
+
+    const trScore = trChars * 3 + trStops * 2;
+    const enScore = enStops * 2;
+
+    if (enScore >= 4 && enScore > trScore * 1.25 && trChars <= 1) {
+      return 'en';
+    }
+    if (enScore > trScore * 1.6 && enStops >= 5) {
+      return 'en';
+    }
+    if (trScore === 0 && enStops >= 2) {
+      return 'en';
+    }
+    return 'tr';
+  }
+
+  function detectParagraphsLanguage(paragraphs) {
+    if (!paragraphs) return 'tr';
+    if (typeof paragraphs === 'string') return detectTextLanguage(paragraphs);
+    if (!Array.isArray(paragraphs) || !paragraphs.length) return 'tr';
+    const sample = paragraphs
+      .filter((p) => p && !p.isMarker)
+      .slice(0, 30)
+      .map((p) => p.text || '')
+      .join(' ');
+    return detectTextLanguage(sample || paragraphs.map((p) => (p && p.text) || '').join(' '));
+  }
+
+  /**
+   * Public language hint detector for parsed document paragraphs ('tr' | 'en').
+   */
+  function detectLanguageHint(paragraphs) {
+    return detectParagraphsLanguage(paragraphs);
+  }
 
   /**
    * Rejoins hyphenated Turkish words split across line wraps while preserving
@@ -120,9 +190,12 @@
     const buffer = await file.arrayBuffer();
     const decoded = decodeTurkishBytes(buffer);
     const paragraphs = buildParagraphsFromPlainText(decoded, isMarkdown);
+    const language = detectLanguageHint(paragraphs);
     return {
       title: file.name.replace(/\.(txt|md|markdown)$/i, ''),
       format: isMarkdown ? 'Markdown' : 'TXT',
+      language,
+      languageHint: language,
       paragraphs
     };
   }
@@ -251,9 +324,12 @@
       }
     }
 
+    const language = detectLanguageHint(paragraphs);
     return {
       title: file.name.replace(/\.pdf$/i, ''),
       format: 'PDF',
+      language,
+      languageHint: language,
       paragraphs
     };
   }
@@ -375,15 +451,18 @@
       }
     }
 
+    const language = detectLanguageHint(paragraphs);
     return {
       title: file.name.replace(/\.docx$/i, ''),
       format: 'DOCX',
+      language,
+      languageHint: language,
       paragraphs
     };
   }
 
   function resolveRelativePath(baseDir, relPath) {
-    const cleanRel = decodeURIComponent(relPath.split('#')[0]);
+    const cleanRel = decodeURIComponent(String(relPath || '').replace(/\\/g, '/').split('#')[0]);
     if (!baseDir) return cleanRel.replace(/^\/+/, '');
     const stack = baseDir.split('/').filter(Boolean);
     for (const part of cleanRel.split('/')) {
@@ -511,28 +590,355 @@
       }
     }
 
+    const language = detectLanguageHint(paragraphs);
     return {
       title: bookTitle,
       format: 'EPUB',
+      language,
+      languageHint: language,
       paragraphs
     };
   }
 
-  async function parseFile(file, onProgress) {
+  function uint8ArrayToBase64(bytes) {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const sub = bytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode.apply(null, sub);
+    }
+    return btoa(binary);
+  }
+
+  function guessImageMimeType(path) {
+    const ext = (path.split('.').pop() || '').toLocaleLowerCase('en-US');
+    if (ext === 'png') return 'image/png';
+    if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+    if (ext === 'webp') return 'image/webp';
+    if (ext === 'gif') return 'image/gif';
+    if (ext === 'bmp') return 'image/bmp';
+    return null;
+  }
+
+  function parseRelsMap(relsXmlText, baseDir) {
+    const map = new Map();
+    if (!relsXmlText) return map;
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(relsXmlText, 'application/xml');
+    const rels = doc.getElementsByTagNameNS('*', 'Relationship');
+    const list = rels.length ? rels : doc.getElementsByTagName('Relationship');
+    for (let i = 0; i < list.length; i++) {
+      const el = list[i];
+      const id = el.getAttribute('Id') || '';
+      const type = el.getAttribute('Type') || '';
+      const target = el.getAttribute('Target') || '';
+      const targetMode = el.getAttribute('TargetMode') || '';
+      if (!id || !target || targetMode === 'External') continue;
+      const normalizedTarget = target.replace(/\\/g, '/');
+      const resolved = normalizedTarget.startsWith('/')
+        ? normalizedTarget.replace(/^\/+/, '')
+        : resolveRelativePath(baseDir, normalizedTarget);
+      map.set(id, { id, type, target: resolved });
+    }
+    return map;
+  }
+
+  function extractPptxSlideParagraphs(xmlDoc, detectTitlePlaceholder) {
+    const paragraphs = [];
+    let slideTitle = '';
+    const pNodes = xmlDoc.getElementsByTagNameNS('*', 'p');
+
+    for (let i = 0; i < pNodes.length; i++) {
+      const pNode = pNodes[i];
+      const runs = [];
+      const childNodes = pNode.childNodes;
+      for (let c = 0; c < childNodes.length; c++) {
+        const child = childNodes[c];
+        const local = child.localName || child.nodeName.split(':').pop();
+        if (local === 'br' || local === 'tab') {
+          runs.push(' ');
+        } else if (local === 'r' || local === 'fld') {
+          const tNodes = child.getElementsByTagNameNS('*', 't');
+          for (let j = 0; j < tNodes.length; j++) {
+            runs.push(tNodes[j].textContent || '');
+          }
+        }
+      }
+
+      // Fallback if text nodes sit directly under <a:p> or non-standard wrappers
+      if (!runs.length) {
+        const directT = pNode.getElementsByTagNameNS('*', 't');
+        for (let j = 0; j < directT.length; j++) {
+          runs.push(directT[j].textContent || '');
+        }
+      }
+
+      const combined = dehyphenateTurkishText(runs.join('')).replace(/\s+/g, ' ').trim();
+      if (!combined) continue;
+
+      let isTitle = false;
+      let isChromePlaceholder = false;
+      let cur = pNode.parentNode;
+      while (cur && cur.nodeType === 1) {
+        const curLocal = cur.localName || cur.nodeName.split(':').pop();
+        if (curLocal === 'sp') {
+          const ph = cur.getElementsByTagNameNS('*', 'ph')[0];
+          if (ph) {
+            const phType = (ph.getAttribute('type') || '').toLocaleLowerCase('en-US');
+            if (phType === 'sldnum' || phType === 'dt' || phType === 'ftr' || phType === 'hdr') {
+              isChromePlaceholder = true;
+            } else if (detectTitlePlaceholder && (phType === 'title' || phType === 'ctrtitle')) {
+              isTitle = true;
+            }
+          }
+          break;
+        }
+        cur = cur.parentNode;
+      }
+
+      if (isChromePlaceholder) continue;
+
+      if (isTitle && !slideTitle) {
+        slideTitle = combined;
+      } else {
+        paragraphs.push(combined);
+      }
+    }
+
+    return { slideTitle, paragraphs };
+  }
+
+  /**
+   * PPTX Parser: reads ppt/presentation.xml + .rels for true slide order,
+   * extracts <a:p>/<a:t> slide text, speaker notes (notesSlide), and embedded raster images.
+   */
+  async function parsePptx(file, onProgress, options = {}) {
+    const includeNotes = options.includePptxNotes !== false && options.includeNotes !== false;
+    const extractImages = options.extractImages !== false;
+    const buffer = await file.arrayBuffer();
+    const zip = await global.HizliOkuZip.openZipArchive(buffer);
+    const parser = new DOMParser();
+
+    // Optional document title from docProps/core.xml
+    let docTitle = file.name.replace(/\.pptx$/i, '');
+    const coreEntry = zip.getEntry('docProps/core.xml');
+    if (coreEntry) {
+      try {
+        const coreDoc = parser.parseFromString(await coreEntry.getText(), 'application/xml');
+        const titleEl = coreDoc.getElementsByTagNameNS('*', 'title')[0];
+        if (titleEl && titleEl.textContent && titleEl.textContent.trim()) {
+          docTitle = titleEl.textContent.trim();
+        }
+      } catch (_) {
+        // Fallback to filename
+      }
+    }
+
+    // 1. Resolve true slide order from ppt/presentation.xml + ppt/_rels/presentation.xml.rels
+    let slidePaths = [];
+    const presEntry = zip.getEntry('ppt/presentation.xml');
+    const presRelsEntry = zip.getEntry('ppt/_rels/presentation.xml.rels');
+
+    if (presEntry && presRelsEntry) {
+      const presDoc = parser.parseFromString(await presEntry.getText(), 'application/xml');
+      const presRels = parseRelsMap(await presRelsEntry.getText(), 'ppt');
+      const sldIdLst = presDoc.getElementsByTagNameNS('*', 'sldIdLst')[0];
+      const sldIds = sldIdLst
+        ? sldIdLst.getElementsByTagNameNS('*', 'sldId')
+        : presDoc.getElementsByTagNameNS('*', 'sldId');
+
+      for (let i = 0; i < sldIds.length; i++) {
+        const el = sldIds[i];
+        let rId = el.getAttribute('r:id') || '';
+        if (!rId) {
+          for (let a = 0; a < el.attributes.length; a++) {
+            const attr = el.attributes[a];
+            if (attr.localName === 'id' && attr.namespaceURI && attr.namespaceURI.includes('relationships')) {
+              rId = attr.value;
+              break;
+            }
+          }
+        }
+        if (rId && presRels.has(rId)) {
+          const target = presRels.get(rId).target;
+          if (target) slidePaths.push(target);
+        }
+      }
+    }
+
+    // Fallback: enumerate ppt/slides/slideN.xml sorted numerically
+    if (!slidePaths.length) {
+      slidePaths = zip
+        .listNames()
+        .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+        .sort((a, b) => {
+          const na = parseInt((a.match(/slide(\d+)\.xml/i) || [])[1] || '0', 10);
+          const nb = parseInt((b.match(/slide(\d+)\.xml/i) || [])[1] || '0', 10);
+          return na - nb;
+        });
+    }
+
+    if (!slidePaths.length) {
+      throw new Error('PPTX dosyasında okunabilir slayt bulunamadı.');
+    }
+
+    const paragraphs = [];
+    const slideImagesMap = new Map();
+    const slideSummaries = [];
+
+    for (let idx = 0; idx < slidePaths.length; idx++) {
+      const slidePath = slidePaths[idx];
+      const slideNum = idx + 1;
+      if (onProgress) onProgress(`PPTX slayt okunuyor: ${slideNum} / ${slidePaths.length}`);
+
+      const slideEntry = zip.getEntry(slidePath);
+      if (!slideEntry) continue;
+
+      const slideDoc = parser.parseFromString(await slideEntry.getText(), 'application/xml');
+      const { slideTitle, paragraphs: bodyParas } = extractPptxSlideParagraphs(slideDoc, true);
+
+      // Deduplicate identical consecutive lines inside a slide
+      const uniqueBody = [];
+      for (const pText of bodyParas) {
+        if (pText !== slideTitle && uniqueBody[uniqueBody.length - 1] !== pText) {
+          uniqueBody.push(pText);
+        }
+      }
+
+      const headingText = slideTitle ? `Slayt ${slideNum}: ${slideTitle}` : `Slayt ${slideNum}`;
+      paragraphs.push({
+        text: headingText,
+        isHeading: true,
+        level: 1,
+        slideNumber: slideNum,
+        isMarker: !slideTitle
+      });
+
+      for (const pText of uniqueBody) {
+        paragraphs.push({
+          text: pText,
+          isHeading: false,
+          slideNumber: slideNum
+        });
+      }
+
+      // Inspect slide relationships for speaker notes & embedded images
+      const lastSlash = slidePath.lastIndexOf('/');
+      const slideDir = lastSlash >= 0 ? slidePath.slice(0, lastSlash) : '';
+      const slideFile = lastSlash >= 0 ? slidePath.slice(lastSlash + 1) : slidePath;
+      const slideRelsPath = slideDir ? `${slideDir}/_rels/${slideFile}.rels` : `_rels/${slideFile}.rels`;
+      const slideRelsEntry = zip.getEntry(slideRelsPath);
+
+      let notesEntry = null;
+      if (slideRelsEntry) {
+        const slideRels = parseRelsMap(await slideRelsEntry.getText(), slideDir);
+        for (const rel of slideRels.values()) {
+          if (rel.type.endsWith('/notesSlide') && !notesEntry) {
+            notesEntry = zip.getEntry(rel.target);
+          } else if (extractImages && rel.type.endsWith('/image')) {
+            const mimeType = guessImageMimeType(rel.target);
+            if (!mimeType) continue;
+            if (slideImagesMap.has(rel.target)) {
+              const existing = slideImagesMap.get(rel.target);
+              if (!existing.slideNumbers.includes(slideNum)) {
+                existing.slideNumbers.push(slideNum);
+              }
+              continue;
+            }
+            const imgEntry = zip.getEntry(rel.target);
+            if (imgEntry) {
+              try {
+                const bytes = await imgEntry.getBytes();
+                // Skip tiny UI icons/bullets (< 2 KB)
+                if (bytes && bytes.length >= 2048) {
+                  const blob = new Blob([bytes], { type: mimeType });
+                  const dataUrl = `data:${mimeType};base64,${uint8ArrayToBase64(bytes)}`;
+                  const fileName = rel.target.split('/').pop() || `slide-${slideNum}-img`;
+                  slideImagesMap.set(rel.target, {
+                    name: fileName,
+                    path: rel.target,
+                    slideNumber: slideNum,
+                    slideNumbers: [slideNum],
+                    mimeType,
+                    blob,
+                    dataUrl
+                  });
+                }
+              } catch (_) {
+                // Ignore unreadable media item
+              }
+            }
+          }
+        }
+      } else if (includeNotes) {
+        const fallbackNotes = zip.getEntry(`ppt/notesSlides/notesSlide${slideNum}.xml`);
+        if (fallbackNotes) notesEntry = fallbackNotes;
+      }
+
+      let slideNotesCount = 0;
+      if (includeNotes && notesEntry) {
+        try {
+          const notesDoc = parser.parseFromString(await notesEntry.getText(), 'application/xml');
+          const { paragraphs: noteParas } = extractPptxSlideParagraphs(notesDoc, false);
+          const cleanNotes = noteParas.filter((n) => !/^\d{1,3}$/.test(n));
+          slideNotesCount = cleanNotes.length;
+          for (const noteText of cleanNotes) {
+            paragraphs.push({
+              text: noteText,
+              isHeading: false,
+              isNote: true,
+              slideNumber: slideNum
+            });
+          }
+        } catch (_) {
+          // Ignore malformed notes XML
+        }
+      }
+
+      slideSummaries.push({
+        slideNumber: slideNum,
+        title: slideTitle || `Slayt ${slideNum}`,
+        headingText,
+        bodyCount: uniqueBody.length,
+        noteCount: slideNotesCount,
+        hasNotes: slideNotesCount > 0
+      });
+    }
+
+    const slideImages = Array.from(slideImagesMap.values());
+    const language = detectLanguageHint(paragraphs);
+
+    return {
+      title: docTitle,
+      format: 'PPTX',
+      language,
+      languageHint: language,
+      slideCount: slidePaths.length,
+      slides: slideSummaries,
+      slideImages,
+      paragraphs
+    };
+  }
+
+  async function parseFile(file, onProgress, options = {}) {
     const ext = (file.name.split('.').pop() || '').toLocaleLowerCase('en-US');
     if (ext === 'pdf') return parsePdf(file, onProgress);
     if (ext === 'docx') return parseDocx(file);
     if (ext === 'epub') return parseEpub(file, onProgress);
+    if (ext === 'pptx') return parsePptx(file, onProgress, options);
     if (ext === 'md' || ext === 'markdown') return parseTextOrMarkdown(file, true);
     if (ext === 'txt') return parseTextOrMarkdown(file, false);
-    throw new Error(`Desteklenmeyen dosya formatı (.${ext}). PDF, DOCX, EPUB, TXT veya MD yükleyin.`);
+    throw new Error(`Desteklenmeyen dosya formatı (.${ext}). PDF, DOCX, EPUB, PPTX, TXT veya MD yükleyin.`);
   }
 
   function parsePastedText(title, rawText) {
     const paragraphs = buildParagraphsFromPlainText(rawText, false);
+    const language = detectLanguageHint(paragraphs);
     return {
       title: (title || '').trim() || 'Yapıştırılan Metin',
       format: 'Metin',
+      language,
+      languageHint: language,
       paragraphs
     };
   }
@@ -540,6 +946,9 @@
   global.HizliOkuParsers = {
     parseFile,
     parsePastedText,
+    parsePptx,
+    detectTextLanguage,
+    detectLanguageHint,
     dehyphenateTurkishText
   };
 })(window);
